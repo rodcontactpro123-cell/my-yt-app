@@ -560,15 +560,21 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function injectSettingsMenuEntry() {
-                    const href = window.location.href || '';
-                    const path = window.location.pathname || '';
-                    const isSettingsPage = href.includes('account') || href.includes('settings') || path.includes('account') || path.includes('settings');
-                    if (!isSettingsPage) return;
                     if (document.getElementById('myyt-mod-settings-row')) return;
+
+                    const allEls = Array.from(document.querySelectorAll('div, span, a, button, yt-formatted-string'));
+                    const switchAccountEl = allEls.find(el => {
+                        const t = (el.textContent || '').trim().toLowerCase();
+                        return (t === 'switch account' || t === 'changer de compte') && el.children.length === 0;
+                    });
+
+                    const href = (window.location.href || '').toLowerCase();
+                    const isSettingsPage = Boolean(switchAccountEl) || href.includes('account') || href.includes('settings');
+                    if (!isSettingsPage) return;
 
                     const row = document.createElement('div');
                     row.id = 'myyt-mod-settings-row';
-                    row.style.cssText = 'display:flex;align-items:center;padding:14px 16px;margin:6px 12px;background:#1C1C1E;border-radius:12px;cursor:pointer;color:#FFFFFF;font-size:16px;font-weight:600;border:1px solid rgba(255,255,255,0.12);';
+                    row.style.cssText = 'display:flex;align-items:center;padding:14px 16px;margin:8px 12px;background:#1C1C1E;border-radius:12px;cursor:pointer;color:#FFFFFF;font-size:16px;font-weight:600;border:1px solid rgba(255,255,255,0.16);';
                     row.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-right:14px;background:#E50914;border-radius:7px;color:#FFFFFF;font-size:13px;">▶</span><span>Mod settings</span>';
                     row.addEventListener('click', function(e) {
                         e.preventDefault();
@@ -577,6 +583,14 @@ class MainActivity : AppCompatActivity() {
                             window.AndroidMod.openModSettings();
                         }
                     });
+
+                    if (switchAccountEl) {
+                        const targetBlock = switchAccountEl.closest('ytm-compact-link-renderer, ytm-item-section-renderer, [role="listitem"]') || switchAccountEl.parentElement;
+                        if (targetBlock && targetBlock.parentElement) {
+                            targetBlock.parentElement.insertBefore(row, targetBlock);
+                            return;
+                        }
+                    }
 
                     const firstItem = document.querySelector('ytm-settings-renderer ytm-compact-link-renderer, ytm-item-section-renderer, [role="list"] > *, main > div > div');
                     if (firstItem && firstItem.parentElement) {
