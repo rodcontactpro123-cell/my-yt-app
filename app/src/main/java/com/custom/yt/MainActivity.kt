@@ -7,7 +7,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
@@ -19,6 +21,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var modSettingsScreen: ScrollView
     private lateinit var channelsContainer: LinearLayout
+    private lateinit var floatingWidget: FrameLayout
+    private lateinit var hideBubbleSwitch: Switch
 
     private val adHosts = listOf(
         "doubleclick.net",
@@ -26,17 +30,7 @@ class MainActivity : AppCompatActivity() {
         "googleadservices.com"
     )
 
-    inner class ModBridge {
-        @JavascriptInterface
-        fun openModSettings() {
-            runOnUiThread {
-                refreshChannelChips()
-                modSettingsScreen.visibility = View.VISIBLE
-            }
-        }
-    }
-
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -65,7 +59,23 @@ class MainActivity : AppCompatActivity() {
             userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         }
 
-        webView.addJavascriptInterface(ModBridge(), "AndroidMod")
+        // Double-tap anywhere on the WebView to bring back the floating icon if hidden
+        val doubleTapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (floatingWidget.visibility != View.VISIBLE) {
+                    floatingWidget.visibility = View.VISIBLE
+                    prefs.edit().putBoolean("hide_bubble", false).apply()
+                    if (::hideBubbleSwitch.isInitialized) hideBubbleSwitch.isChecked = false
+                    Toast.makeText(this@MainActivity, "Mod icon restored", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+        })
+
+        webView.setOnTouchListener { _, event ->
+            doubleTapDetector.onTouchEvent(event)
+            false
+        }
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -91,6 +101,20 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        // Floating App Icon Button + Quick Hide Badge
+        floatingWidget = buildFloatingIconWidget(prefs)
+        rootLayout.addView(
+            floatingWidget,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                marginEnd = dp(12)
+            }
+        )
+
+        // Full-Screen Dark Mod Settings UI
         modSettingsScreen = buildModSettingsScreen()
         modSettingsScreen.visibility = View.GONE
         rootLayout.addView(
@@ -118,13 +142,70 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://m.youtube.com")
     }
 
+    private fun buildFloatingIconWidget(prefs: android.content.SharedPreferences): FrameLayout {
+        val wrapper = FrameLayout(this)
+
+        val iconCircle = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = roundedBox("#FFFFFF", 24f, "#E50914")
+            clipToOutline = true
+            elevation = dp(6).toFloat()
+            setOnClickListener {
+                refreshChannelChips()
+                modSettingsScreen.visibility = View.VISIBLE
+            }
+        }
+
+        wrapper.addView(
+            iconCircle,
+            FrameLayout.LayoutParams(dp(48), dp(48)).apply {
+                setMargins(dp(4), dp(6), dp(6), dp(4))
+            }
+        )
+
+        // Small '×' hide button on the top-right corner of the floating icon
+        val hideBadge = TextView(this).apply {
+            text = "✕"
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = roundedBox("#1C1C1E", 10f, "#555555")
+            elevation = dp(8).toFloat()
+            setOnClickListener {
+                wrapper.visibility = View.GONE
+                prefs.edit().putBoolean("hide_bubble", true).apply()
+                if (::hideBubbleSwitch.isInitialized) hideBubbleSwitch.isChecked = true
+                Toast.makeText(
+                    this@MainActivity,
+                    "Mod icon hidden (double-tap screen to show again)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        wrapper.addView(
+            hideBadge,
+            FrameLayout.LayoutParams(dp(20), dp(20)).apply {
+                gravity = Gravity.TOP or Gravity.END
+            }
+        )
+
+        if (prefs.getBoolean("hide_bubble", false)) {
+            wrapper.visibility = View.GONE
+        }
+
+        return wrapper
+    }
+
     private fun roundedBox(fillColor: String, radiusDp: Float, strokeColor: String? = null): GradientDrawable {
         val density = resources.displayMetrics.density
         return GradientDrawable().apply {
             setColor(Color.parseColor(fillColor))
             cornerRadius = radiusDp * density
             if (strokeColor != null) {
-                setStroke((1 * density).toInt(), Color.parseColor(strokeColor))
+                setStroke((1.5f * density).toInt(), Color.parseColor(strokeColor))
             }
         }
     }
@@ -136,6 +217,8 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0F0F0F"))
             isFillViewport = true
+            isClickable = true
+            isFocusable = true
         }
 
         val container = LinearLayout(this).apply {
@@ -143,6 +226,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(14), dp(16), dp(28))
         }
 
+        // Top Bar
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -170,6 +254,7 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(topTitle)
         container.addView(topBar)
 
+        // Hero Banner Card
         val banner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -218,8 +303,9 @@ class MainActivity : AppCompatActivity() {
             title: String,
             subtitle: String,
             prefKey: String,
-            defaultVal: Boolean
-        ): LinearLayout {
+            defaultVal: Boolean,
+            customListener: ((Boolean) -> Unit)? = null
+        ): Pair<LinearLayout, Switch> {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -261,14 +347,18 @@ class MainActivity : AppCompatActivity() {
                 isChecked = prefs.getBoolean(prefKey, defaultVal)
                 setOnCheckedChangeListener { _, checked ->
                     prefs.edit().putBoolean(prefKey, checked).apply()
-                    injectModScript()
+                    if (customListener != null) {
+                        customListener(checked)
+                    } else {
+                        injectModScript()
+                    }
                 }
             }
 
             card.addView(iconView)
             card.addView(textCol)
             card.addView(sw)
-            return card
+            return Pair(card, sw)
         }
 
         val cardMargin = LinearLayout.LayoutParams(
@@ -276,18 +366,37 @@ class MainActivity : AppCompatActivity() {
         ).apply { bottomMargin = dp(12) }
 
         container.addView(
-            createToggleCard("AD", "#B71C1C", "Ad-Blocker", "Block ads in YouTube for a smoother experience.", "adblock", true),
+            createToggleCard("AD", "#B71C1C", "Ad-Blocker", "Block ads in YouTube for a smoother experience.", "adblock", true).first,
             cardMargin
         )
         container.addView(
-            createToggleCard("★", "#C79100", "Premium Features", "Background play, 3x speed & media controls.", "premium", true),
+            createToggleCard("★", "#C79100", "Premium Features", "Background play, 3x speed & media controls.", "premium", true).first,
             cardMargin
         )
         container.addView(
-            createToggleCard("✂", "#2C2C2E", "Short Remover", "Hide YouTube Shorts shelves and tab.", "shorts", true),
+            createToggleCard("✂", "#2C2C2E", "Short Remover", "Hide YouTube Shorts shelves and tab.", "shorts", true).first,
             cardMargin
         )
 
+        // Hide Floating Icon Toggle
+        val hideBubblePair = createToggleCard(
+            "👁",
+            "#2C2C2E",
+            "Hide Floating Icon",
+            "Hide the floating button (double-tap screen to restore).",
+            "hide_bubble",
+            false
+        ) { checked ->
+            floatingWidget.visibility = if (checked) View.GONE else View.VISIBLE
+            if (checked) {
+                modSettingsScreen.visibility = View.GONE
+                Toast.makeText(this, "Double-tap anywhere to bring the icon back", Toast.LENGTH_SHORT).show()
+            }
+        }
+        hideBubbleSwitch = hideBubblePair.second
+        container.addView(hideBubblePair.first, cardMargin)
+
+        // Channel Whitelist Card
         val whitelistCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBox("#1C1C1E", 16f)
@@ -409,6 +518,7 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(whitelistCard, cardMargin)
 
+        // Info Footer Card
         val infoCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -541,8 +651,12 @@ class MainActivity : AppCompatActivity() {
                 const whitelistActive = filterOn && allowedNorm.length > 0;
 
                 function ensureSpeedControl() {
-                    if (!premiumOn) return;
-                    if (document.getElementById('myyt-3x-btn')) return;
+                    const existing = document.getElementById('myyt-3x-btn');
+                    if (!premiumOn) {
+                        if (existing) existing.remove();
+                        return;
+                    }
+                    if (existing) return;
                     const btn = document.createElement('button');
                     btn.id = 'myyt-3x-btn';
                     btn.textContent = '3x';
@@ -559,49 +673,7 @@ class MainActivity : AppCompatActivity() {
                     document.body.appendChild(btn);
                 }
 
-                function injectSettingsMenuEntry() {
-                    if (document.getElementById('myyt-mod-settings-row')) return;
-
-                    const allEls = Array.from(document.querySelectorAll('div, span, a, button, yt-formatted-string'));
-                    const switchAccountEl = allEls.find(el => {
-                        const t = (el.textContent || '').trim().toLowerCase();
-                        return (t === 'switch account' || t === 'changer de compte') && el.children.length === 0;
-                    });
-
-                    const href = (window.location.href || '').toLowerCase();
-                    const isSettingsPage = Boolean(switchAccountEl) || href.includes('account') || href.includes('settings');
-                    if (!isSettingsPage) return;
-
-                    const row = document.createElement('div');
-                    row.id = 'myyt-mod-settings-row';
-                    row.style.cssText = 'display:flex;align-items:center;padding:14px 16px;margin:8px 12px;background:#1C1C1E;border-radius:12px;cursor:pointer;color:#FFFFFF;font-size:16px;font-weight:600;border:1px solid rgba(255,255,255,0.16);';
-                    row.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-right:14px;background:#E50914;border-radius:7px;color:#FFFFFF;font-size:13px;">▶</span><span>Mod settings</span>';
-                    row.addEventListener('click', function(e) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (window.AndroidMod && window.AndroidMod.openModSettings) {
-                            window.AndroidMod.openModSettings();
-                        }
-                    });
-
-                    if (switchAccountEl) {
-                        const targetBlock = switchAccountEl.closest('ytm-compact-link-renderer, ytm-item-section-renderer, [role="listitem"]') || switchAccountEl.parentElement;
-                        if (targetBlock && targetBlock.parentElement) {
-                            targetBlock.parentElement.insertBefore(row, targetBlock);
-                            return;
-                        }
-                    }
-
-                    const firstItem = document.querySelector('ytm-settings-renderer ytm-compact-link-renderer, ytm-item-section-renderer, [role="list"] > *, main > div > div');
-                    if (firstItem && firstItem.parentElement) {
-                        firstItem.parentElement.insertBefore(row, firstItem);
-                    } else {
-                        document.body.insertBefore(row, document.body.firstChild);
-                    }
-                }
-
                 window.modInterval = setInterval(() => {
-                    injectSettingsMenuEntry();
                     ensureSpeedControl();
 
                     if (adBlock) {
