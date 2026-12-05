@@ -1,12 +1,15 @@
 package com.custom.yt
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.*
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
@@ -14,6 +17,8 @@ import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
+    private lateinit var modSettingsScreen: ScrollView
+    private lateinit var channelsContainer: LinearLayout
 
     private val adHosts = listOf(
         "doubleclick.net",
@@ -21,12 +26,24 @@ class MainActivity : AppCompatActivity() {
         "googleadservices.com"
     )
 
+    inner class ModBridge {
+        @JavascriptInterface
+        fun openModSettings() {
+            runOnUiThread {
+                refreshChannelChips()
+                modSettingsScreen.visibility = View.VISIBLE
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val prefs = getSharedPreferences("ModSettings", Context.MODE_PRIVATE)
-        val rootLayout = FrameLayout(this)
+        val rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0F0F0F"))
+        }
 
         webView = object : WebView(this) {
             override fun onWindowVisibilityChanged(visibility: Int) {
@@ -48,6 +65,8 @@ class MainActivity : AppCompatActivity() {
             userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         }
 
+        webView.addJavascriptInterface(ModBridge(), "AndroidMod")
+
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val adBlockOn = prefs.getBoolean("adblock", true)
@@ -64,102 +83,434 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        rootLayout.addView(webView)
+        rootLayout.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
-        val modBtn = Button(this).apply {
-            text = "⚙ Mod Settings"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#CC1F1F1F"))
-            setPadding(28, 16, 28, 16)
-            setOnClickListener { showModSettingsDialog() }
-        }
-
-        val btnParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.START
-            setMargins(24, 0, 0, 140)
-        }
-        rootLayout.addView(modBtn, btnParams)
+        modSettingsScreen = buildModSettingsScreen()
+        modSettingsScreen.visibility = View.GONE
+        rootLayout.addView(
+            modSettingsScreen,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
         setContentView(rootLayout)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
+                if (modSettingsScreen.visibility == View.VISIBLE) {
+                    modSettingsScreen.visibility = View.GONE
+                } else if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    finish()
+                }
             }
         })
 
-        webView.loadUrl("https://youtube.com")
+        webView.loadUrl("https://m.youtube.com")
     }
 
-    private fun showModSettingsDialog() {
-        val prefs = getSharedPreferences("ModSettings", Context.MODE_PRIVATE)
-        val scrollView = ScrollView(this)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 40, 50, 20)
-        }
-
-        val swAdBlock = Switch(this).apply {
-            text = "Ad Blocker"
-            isChecked = prefs.getBoolean("adblock", true)
-            setPadding(0, 16, 0, 16)
-        }
-        val swPremium = Switch(this).apply {
-            text = "Premium Features (Background Play)"
-            isChecked = prefs.getBoolean("premium", true)
-            setPadding(0, 16, 0, 16)
-        }
-        val swShorts = Switch(this).apply {
-            text = "Shorts Remover"
-            isChecked = prefs.getBoolean("shorts", true)
-            setPadding(0, 16, 0, 16)
-        }
-        val swChannelFilter = Switch(this).apply {
-            text = "Enable Channel Whitelist"
-            isChecked = prefs.getBoolean("filter_on", false)
-            setPadding(0, 16, 0, 16)
-        }
-
-        val channelLabel = TextView(this).apply {
-            text = "\nAdd User + (Allowed channels, separated by commas):"
-        }
-        val channelInput = EditText(this).apply {
-            hint = "e.g. Marques Brownlee, MrBeast, Veritasium"
-            setText(prefs.getString("allowed_channels", ""))
-        }
-
-        layout.addView(swAdBlock)
-        layout.addView(swPremium)
-        layout.addView(swShorts)
-        layout.addView(swChannelFilter)
-        layout.addView(channelLabel)
-        layout.addView(channelInput)
-        scrollView.addView(layout)
-
-        AlertDialog.Builder(this)
-            .setTitle("Mod Settings")
-            .setView(scrollView)
-            .setPositiveButton("Save & Apply") { _, _ ->
-                prefs.edit()
-                    .putBoolean("adblock", swAdBlock.isChecked)
-                    .putBoolean("premium", swPremium.isChecked)
-                    .putBoolean("shorts", swShorts.isChecked)
-                    .putBoolean("filter_on", swChannelFilter.isChecked)
-                    .putString("allowed_channels", channelInput.text.toString())
-                    .apply()
-                webView.reload()
+    private fun roundedBox(fillColor: String, radiusDp: Float, strokeColor: String? = null): GradientDrawable {
+        val density = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(fillColor))
+            cornerRadius = radiusDp * density
+            if (strokeColor != null) {
+                setStroke((1 * density).toInt(), Color.parseColor(strokeColor))
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun buildModSettingsScreen(): ScrollView {
+        val prefs = getSharedPreferences("ModSettings", Context.MODE_PRIVATE)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0F0F0F"))
+            isFillViewport = true
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(28))
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(16))
+        }
+
+        val backBtn = TextView(this).apply {
+            text = "←"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            setPadding(dp(4), dp(4), dp(16), dp(4))
+            setOnClickListener {
+                modSettingsScreen.visibility = View.GONE
+            }
+        }
+
+        val topTitle = TextView(this).apply {
+            text = "Mod settings"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+
+        topBar.addView(backBtn)
+        topBar.addView(topTitle)
+        container.addView(topBar)
+
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBox("#1C1C1E", 16f)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+
+        val shieldBadge = TextView(this).apply {
+            text = "▶"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = roundedBox("#E50914", 14f)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                marginEnd = dp(16)
+            }
+        }
+
+        val bannerTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        bannerTextCol.addView(TextView(this).apply {
+            text = "Mod settings"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+        bannerTextCol.addView(TextView(this).apply {
+            text = "Customize your YouTube experience"
+            textSize = 13f
+            setTextColor(Color.parseColor("#AAAAAA"))
+        })
+
+        banner.addView(shieldBadge)
+        banner.addView(bannerTextCol)
+        container.addView(banner, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        fun createToggleCard(
+            iconText: String,
+            iconBg: String,
+            title: String,
+            subtitle: String,
+            prefKey: String,
+            defaultVal: Boolean
+        ): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedBox("#1C1C1E", 16f)
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+            }
+
+            val iconView = TextView(this).apply {
+                text = iconText
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedBox(iconBg, 20f)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                    marginEnd = dp(14)
+                }
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(10)
+                }
+            }
+            textCol.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            })
+            textCol.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#9E9E9E"))
+            })
+
+            val sw = Switch(this).apply {
+                isChecked = prefs.getBoolean(prefKey, defaultVal)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(prefKey, checked).apply()
+                    injectModScript()
+                }
+            }
+
+            card.addView(iconView)
+            card.addView(textCol)
+            card.addView(sw)
+            return card
+        }
+
+        val cardMargin = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) }
+
+        container.addView(
+            createToggleCard("AD", "#B71C1C", "Ad-Blocker", "Block ads in YouTube for a smoother experience.", "adblock", true),
+            cardMargin
+        )
+        container.addView(
+            createToggleCard("★", "#C79100", "Premium Features", "Background play, 3x speed & media controls.", "premium", true),
+            cardMargin
+        )
+        container.addView(
+            createToggleCard("✂", "#2C2C2E", "Short Remover", "Hide YouTube Shorts shelves and tab.", "shorts", true),
+            cardMargin
+        )
+
+        val whitelistCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBox("#1C1C1E", 16f)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+
+        val wlHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val wlIcon = TextView(this).apply {
+            text = "👥"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            background = roundedBox("#2C2C2E", 20f)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) }
+        }
+        val wlTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
+        }
+        wlTextCol.addView(TextView(this).apply {
+            text = "Enable Channel Whitelist"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+        wlTextCol.addView(TextView(this).apply {
+            text = "Only show videos & Shorts from typed channels."
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#9E9E9E"))
+        })
+
+        val wlSwitch = Switch(this).apply {
+            isChecked = prefs.getBoolean("filter_on", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("filter_on", checked).apply()
+                injectModScript()
+                if (checked) {
+                    val channels = getSavedChannels()
+                    if (channels.isNotEmpty()) {
+                        val handle = channels.first().removePrefix("@").replace(" ", "")
+                        modSettingsScreen.visibility = View.GONE
+                        webView.loadUrl("https://m.youtube.com/@$handle/videos")
+                    }
+                }
+            }
+        }
+        wlHeader.addView(wlIcon)
+        wlHeader.addView(wlTextCol)
+        wlHeader.addView(wlSwitch)
+        whitelistCard.addView(wlHeader)
+
+        whitelistCard.addView(TextView(this).apply {
+            text = "Add user + (Channel name or @handle):"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(16), 0, dp(8))
+        })
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val channelInput = EditText(this).apply {
+            hint = "Type channel name here"
+            setHintTextColor(Color.parseColor("#777777"))
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            background = roundedBox("#141416", 22f, "#3A3A3C")
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+        }
+
+        val addBtn = TextView(this).apply {
+            text = "+"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = roundedBox("#2C2C2E", 21f)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            setOnClickListener {
+                val raw = channelInput.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    val existing = getSavedChannels().toMutableList()
+                    raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { item ->
+                        if (existing.none { it.equals(item, ignoreCase = true) }) {
+                            existing.add(item)
+                        }
+                    }
+                    prefs.edit().putString("allowed_channels", existing.joinToString(",")).apply()
+                    channelInput.setText("")
+                    refreshChannelChips()
+                    injectModScript()
+                }
+            }
+        }
+
+        inputRow.addView(channelInput)
+        inputRow.addView(addBtn)
+        whitelistCard.addView(inputRow)
+
+        whitelistCard.addView(TextView(this).apply {
+            text = "Allowed channels (tap to open Videos):"
+            textSize = 13f
+            setTextColor(Color.parseColor("#BBBBBB"))
+            setPadding(0, dp(14), 0, dp(8))
+        })
+
+        channelsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        whitelistCard.addView(channelsContainer)
+        refreshChannelChips()
+
+        container.addView(whitelistCard, cardMargin)
+
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBox("#1C1C1E", 16f)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        infoCard.addView(TextView(this).apply {
+            text = "i"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = roundedBox("#2C2C2E", 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(12) }
+        })
+        infoCard.addView(TextView(this).apply {
+            text = "These options help you control what you see on YouTube."
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#9E9E9E"))
+        })
+        container.addView(infoCard)
+
+        scroll.addView(container)
+        return scroll
+    }
+
+    private fun getSavedChannels(): List<String> {
+        val prefs = getSharedPreferences("ModSettings", Context.MODE_PRIVATE)
+        val raw = prefs.getString("allowed_channels", "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun refreshChannelChips() {
+        if (!::channelsContainer.isInitialized) return
+        channelsContainer.removeAllViews()
+        val prefs = getSharedPreferences("ModSettings", Context.MODE_PRIVATE)
+        val list = getSavedChannels()
+
+        if (list.isEmpty()) {
+            channelsContainer.addView(TextView(this).apply {
+                text = "No channels added yet"
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#777777"))
+            })
+            return
+        }
+
+        for (ch in list) {
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedBox("#262629", 18f)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+            }
+
+            val badge = TextView(this).apply {
+                text = "▶"
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedBox("#E50914", 6f)
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(16)).apply { marginEnd = dp(8) }
+            }
+
+            val nameTv = TextView(this).apply {
+                text = ch
+                textSize = 13.5f
+                setTextColor(Color.WHITE)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    val handle = ch.removePrefix("@").replace(" ", "")
+                    modSettingsScreen.visibility = View.GONE
+                    webView.loadUrl("https://m.youtube.com/@$handle/videos")
+                }
+            }
+
+            val removeTv = TextView(this).apply {
+                text = "✕"
+                textSize = 14f
+                setTextColor(Color.parseColor("#AAAAAA"))
+                setPadding(dp(10), 0, dp(2), 0)
+                setOnClickListener {
+                    val updated = getSavedChannels().filterNot { it.equals(ch, ignoreCase = true) }
+                    prefs.edit().putString("allowed_channels", updated.joinToString(",")).apply()
+                    refreshChannelChips()
+                    injectModScript()
+                }
+            }
+
+            pill.addView(badge)
+            pill.addView(nameTv)
+            pill.addView(removeTv)
+
+            channelsContainer.addView(pill, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) })
+        }
     }
 
     private fun injectModScript() {
         val prefs = getSharedPreferences("ModSettings", Context.MODE_PRIVATE)
         val adBlock = prefs.getBoolean("adblock", true)
+        val premiumOn = prefs.getBoolean("premium", true)
         val shorts = prefs.getBoolean("shorts", true)
         val filterOn = prefs.getBoolean("filter_on", false)
         val rawChannels = prefs.getString("allowed_channels", "") ?: ""
@@ -171,11 +522,69 @@ class MainActivity : AppCompatActivity() {
             (function() {
                 if (window.modInterval) clearInterval(window.modInterval);
                 const adBlock = $adBlock;
+                const premiumOn = $premiumOn;
                 const removeShorts = $shorts;
                 const filterOn = $filterOn;
-                const allowed = '$escapedChannels'.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
+                function norm(str) {
+                    return (str || '').toLowerCase().replace(/[@\s._-]+/g, '');
+                }
+
+                const allowedRaw = '$escapedChannels'.split(',').map(s => s.trim()).filter(Boolean);
+                const allowedNorm = allowedRaw.map(norm).filter(Boolean);
+                const whitelistActive = filterOn && allowedNorm.length > 0;
+
+                function ensureSpeedControl() {
+                    if (!premiumOn) return;
+                    if (document.getElementById('myyt-3x-btn')) return;
+                    const btn = document.createElement('button');
+                    btn.id = 'myyt-3x-btn';
+                    btn.textContent = '3x';
+                    btn.style.cssText = 'position:fixed;right:14px;bottom:84px;z-index:99999;background:rgba(28,28,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;';
+                    let is3x = false;
+                    btn.addEventListener('click', function() {
+                        const vid = document.querySelector('video');
+                        is3x = !is3x;
+                        if (vid) {
+                            vid.playbackRate = is3x ? 3.0 : 1.0;
+                        }
+                        btn.style.background = is3x ? '#E50914' : 'rgba(28,28,30,0.92)';
+                    });
+                    document.body.appendChild(btn);
+                }
+
+                function injectSettingsMenuEntry() {
+                    const path = window.location.pathname || '';
+                    if (!path.includes('/account') && !path.includes('/settings')) return;
+                    if (document.getElementById('myyt-mod-settings-row')) return;
+
+                    const headings = Array.from(document.querySelectorAll('h2, h3, div, span'));
+                    const compteHeader = headings.find(el => {
+                        const t = (el.textContent || '').trim().toLowerCase();
+                        return (t === 'compte' || t === 'account') && el.children.length === 0;
+                    });
+
+                    if (!compteHeader) return;
+
+                    const row = document.createElement('div');
+                    row.id = 'myyt-mod-settings-row';
+                    row.style.cssText = 'display:flex;align-items:center;padding:14px 16px;cursor:pointer;color:#fff;font-size:16px;font-weight:500;';
+                    row.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-right:16px;border:1.5px solid #fff;border-radius:6px;color:#ff1744;font-size:12px;">▶</span><span>Mod settings</span>';
+                    row.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (window.AndroidMod && window.AndroidMod.openModSettings) {
+                            window.AndroidMod.openModSettings();
+                        }
+                    });
+
+                    compteHeader.insertAdjacentElement('afterend', row);
+                }
 
                 window.modInterval = setInterval(() => {
+                    injectSettingsMenuEntry();
+                    ensureSpeedControl();
+
                     if (adBlock) {
                         const skip = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-skip-button-modern');
                         if (skip) skip.click();
@@ -188,7 +597,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    if (removeShorts) {
+                    if (removeShorts && !whitelistActive) {
                         document.querySelectorAll('ytm-reel-shelf-renderer, ytm-rich-section-renderer, a[href*="/shorts/"]').forEach(el => {
                             const container = el.closest('ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-reel-shelf-renderer, ytm-rich-section-renderer') || el;
                             container.style.display = 'none';
@@ -200,16 +609,19 @@ class MainActivity : AppCompatActivity() {
                         });
                     }
 
-                    const isSearch = window.location.pathname.includes('/results');
-                    const isWatch = window.location.pathname.includes('/watch');
-                    if (filterOn && allowed.length > 0 && !isSearch && !isWatch) {
-                        document.querySelectorAll('ytm-rich-item-renderer, ytm-video-with-context-renderer').forEach(card => {
-                            const text = (card.innerText || '').toLowerCase();
-                            const match = allowed.some(ch => text.includes(ch));
+                    const path = window.location.pathname || '';
+                    const isWatch = path.includes('/watch');
+                    const isSettings = path.includes('/account') || path.includes('/settings');
+
+                    if (whitelistActive && !isWatch && !isSettings) {
+                        document.querySelectorAll('ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-reel-item-renderer').forEach(card => {
+                            const cardNorm = norm(card.innerText);
+                            const links = Array.from(card.querySelectorAll('a[href]')).map(a => norm(a.getAttribute('href')));
+                            const match = allowedNorm.some(ch => cardNorm.includes(ch) || links.some(h => h.includes(ch)));
                             card.style.display = match ? '' : 'none';
                         });
                     }
-                }, 600);
+                }, 700);
             })();
         """.trimIndent()
 
