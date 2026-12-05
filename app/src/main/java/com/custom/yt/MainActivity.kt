@@ -205,9 +205,12 @@ class MainActivity : AppCompatActivity() {
 
         banner.addView(shieldBadge)
         banner.addView(bannerTextCol)
-        container.addView(banner, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12) })
+        container.addView(
+            banner,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        )
 
         fun createToggleCard(
             iconText: String,
@@ -501,9 +504,12 @@ class MainActivity : AppCompatActivity() {
             pill.addView(nameTv)
             pill.addView(removeTv)
 
-            channelsContainer.addView(pill, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) })
+            channelsContainer.addView(
+                pill,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            )
         }
     }
 
@@ -554,22 +560,16 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function injectSettingsMenuEntry() {
+                    const href = window.location.href || '';
                     const path = window.location.pathname || '';
-                    if (!path.includes('/account') && !path.includes('/settings')) return;
+                    const isSettingsPage = href.includes('account') || href.includes('settings') || path.includes('account') || path.includes('settings');
+                    if (!isSettingsPage) return;
                     if (document.getElementById('myyt-mod-settings-row')) return;
-
-                    const headings = Array.from(document.querySelectorAll('h2, h3, div, span'));
-                    const compteHeader = headings.find(el => {
-                        const t = (el.textContent || '').trim().toLowerCase();
-                        return (t === 'compte' || t === 'account') && el.children.length === 0;
-                    });
-
-                    if (!compteHeader) return;
 
                     const row = document.createElement('div');
                     row.id = 'myyt-mod-settings-row';
-                    row.style.cssText = 'display:flex;align-items:center;padding:14px 16px;cursor:pointer;color:#fff;font-size:16px;font-weight:500;';
-                    row.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-right:16px;border:1.5px solid #fff;border-radius:6px;color:#ff1744;font-size:12px;">▶</span><span>Mod settings</span>';
+                    row.style.cssText = 'display:flex;align-items:center;padding:14px 16px;margin:6px 12px;background:#1C1C1E;border-radius:12px;cursor:pointer;color:#FFFFFF;font-size:16px;font-weight:600;border:1px solid rgba(255,255,255,0.12);';
+                    row.innerHTML = '<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-right:14px;background:#E50914;border-radius:7px;color:#FFFFFF;font-size:13px;">▶</span><span>Mod settings</span>';
                     row.addEventListener('click', function(e) {
                         e.preventDefault();
                         e.stopPropagation();
@@ -578,7 +578,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     });
 
-                    compteHeader.insertAdjacentElement('afterend', row);
+                    const firstItem = document.querySelector('ytm-settings-renderer ytm-compact-link-renderer, ytm-item-section-renderer, [role="list"] > *, main > div > div');
+                    if (firstItem && firstItem.parentElement) {
+                        firstItem.parentElement.insertBefore(row, firstItem);
+                    } else {
+                        document.body.insertBefore(row, document.body.firstChild);
+                    }
                 }
 
                 window.modInterval = setInterval(() => {
